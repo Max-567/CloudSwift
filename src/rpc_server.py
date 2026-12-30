@@ -15,14 +15,15 @@ from .downloader import DownloadManager
 
 
 class Aria2CompatServer:
-    """轻量级 Aria2 JSON-RPC 2.0 兼容服务器"""
+    """轻量级 Aria2 JSON-RPC 2.0 兼容服务器（同时监听主端口 6800 与 LinkSwift/Motrix 默认端口 16800）"""
 
     def __init__(self, config: AppConfig, manager: DownloadManager):
         self.config = config
         self.manager = manager
-        self.server: Optional[ThreadingHTTPServer] = None
-        self.thread: Optional[threading.Thread] = None
+        self.servers: List[ThreadingHTTPServer] = []
+        self.threads: List[threading.Thread] = []
         self.port = int(config.get("rpc_port", 6800))
+        self.active_ports: List[int] = []
         self.running = False
 
     def start(self) -> bool:
@@ -172,22 +173,37 @@ class Aria2CompatServer:
 
                 return {"jsonrpc": "2.0", "id": req_id, "result": "OK"}
 
-        try:
-            self.server = ThreadingHTTPServer(("127.0.0.1", self.port), RpcHandler)
-            self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-            self.thread.start()
-            self.running = True
-            return True
-        except Exception:
-            self.running = False
-            return False
+        # 同时监听配置主端口 (6800) 和 LinkSwift 默认端口 (16800)，确保 100% 零配置直连
+        ports_to_try = [self.port]
+        if 16800 not in ports_to_try:
+            ports_to_try.append(16800)
+
+        self.servers = []
+        self.threads = []
+        self.active_ports = []
+
+        for p in ports_to_try:
+            try:
+                srv = ThreadingHTTPServer(("127.0.0.1", p), RpcHandler)
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                self.servers.append(srv)
+                self.threads.append(th)
+                self.active_ports.append(p)
+            except Exception:
+                continue
+
+        self.running = len(self.servers) > 0
+        return self.running
 
     def stop(self):
-        if self.server:
+        for srv in self.servers:
             try:
-                self.server.shutdown()
-                self.server.server_close()
+                srv.shutdown()
+                srv.server_close()
             except Exception:
                 pass
-            self.server = None
+        self.servers = []
+        self.threads = []
+        self.active_ports = []
         self.running = False

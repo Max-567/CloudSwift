@@ -154,6 +154,9 @@ class GMBridge(QObject):
             return
 
         url = details.get("url", "")
+        # 避免 Windows 下 localhost 优先解析到 IPv6 ::1 导致连接内置 127.0.0.1 RPC 失败或超时
+        if url.startswith("http://localhost:") or url.startswith("http://localhost/"):
+            url = url.replace("http://localhost", "http://127.0.0.1", 1)
         method = (details.get("method") or "GET").upper()
         headers = dict(details.get("headers") or {})
         data = details.get("data")

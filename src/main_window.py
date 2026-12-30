@@ -392,7 +392,8 @@ class MainWindow(QMainWindow):
         sb.setObjectName("AppStatusBar")
         self.setStatusBar(sb)
 
-        rpc_text = f"Aria2 RPC: 127.0.0.1:{self.rpc_server.port} (已就绪)" if self.rpc_server.running else "Aria2 RPC: 端口被占用"
+        ports_str = " / ".join(str(p) for p in self.rpc_server.active_ports)
+        rpc_text = f"Aria2 RPC: {ports_str} (已就绪)" if self.rpc_server.running else "Aria2 RPC: 端口被占用"
         self.rpc_status_lbl = QLabel(rpc_text)
         self.rpc_status_lbl.setStyleSheet("color: #34D399;" if self.rpc_server.running else "color: #F87171;")
         sb.addWidget(self.rpc_status_lbl)
