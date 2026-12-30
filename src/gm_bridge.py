@@ -231,11 +231,41 @@ class GMBridge(QObject):
         self.xhr_finished.emit(req_id, json.dumps(payload, ensure_ascii=False))
 
 
+def build_gm_store_preload_js(gm_store: GMStore, rpc_port: int = 6800) -> str:
+    """每次页面加载实时生成最新 GM 存储快照，确保 GM_setValue 后刷新页面 100% 立即生效"""
+    store_snapshot = gm_store.snapshot()
+    if "setting_rpc_domain" not in store_snapshot:
+        store_snapshot["setting_rpc_domain"] = "http://127.0.0.1"
+    if "setting_rpc_port" not in store_snapshot:
+        store_snapshot["setting_rpc_port"] = str(rpc_port)
+    # LinkSwift 1.1.3 新版 Aria2 配置使用 setting_aria2_rpc 数组，默认端口为 16800，自动对齐到内置服务端口
+    if "setting_aria2_rpc" not in store_snapshot:
+        store_snapshot["setting_aria2_rpc"] = [
+            {
+                "domain": "http://127.0.0.1",
+                "port": str(rpc_port),
+                "path": "/jsonrpc",
+                "token": "",
+                "dir": "",
+                "default": True,
+            }
+        ]
+    init_cfg = store_snapshot.get("setting_init")
+    if not isinstance(init_cfg, dict):
+        store_snapshot["setting_init"] = {"version": "1.1.3", "init": True}
+    elif not init_cfg.get("version"):
+        init_cfg = dict(init_cfg)
+        init_cfg["version"] = "1.1.3"
+        store_snapshot["setting_init"] = init_cfg
+    store_json = json.dumps(store_snapshot, ensure_ascii=False)
+    return f"window.__CS_GM_STORE__ = {store_json};\n"
+
+
 def build_linkswift_bundle_js(gm_store: GMStore, rpc_port: int = 6800) -> str:
     """
     组装离线 LinkSwift 注入包：
     1. 加载离线 vendor（jQuery、SweetAlert2、md5、sha256）
-    2. 挂载 GM_* 完整兼容 API 与 QWebChannel 通信
+    2. 挂载 GM_* 完整兼容 API 与 QWebChannel 通信（动态读取 window.__CS_GM_STORE__）
     3. 注入 LinkSwift 1.1.3 主代码
     """
     res_dir = get_resource_dir()
@@ -260,17 +290,6 @@ def build_linkswift_bundle_js(gm_store: GMStore, rpc_port: int = 6800) -> str:
     else:
         linkswift_js = read_text(res_dir / "linkswift.user.js")
 
-    # 预填默认存储（确保 Aria2 RPC 地址默认指向内置服务，并静默首次更新日志弹窗避免遮挡网盘登录）
-    store_snapshot = gm_store.snapshot()
-    if "setting_rpc_domain" not in store_snapshot:
-        store_snapshot["setting_rpc_domain"] = "http://127.0.0.1"
-    if "setting_rpc_port" not in store_snapshot:
-        store_snapshot["setting_rpc_port"] = str(rpc_port)
-    init_cfg = store_snapshot.get("setting_init")
-    if not isinstance(init_cfg, dict) or not init_cfg.get("version"):
-        store_snapshot["setting_init"] = {"version": "1.1.3", "init": True}
-
-    store_json = json.dumps(store_snapshot, ensure_ascii=False)
     resources_json = json.dumps(
         {
             "SwalLigt": swal_light_css,
@@ -284,7 +303,7 @@ def build_linkswift_bundle_js(gm_store: GMStore, rpc_port: int = 6800) -> str:
   if (window.__CLOUDSWIFT_LINKSWIFT_LOADED__) return;
   window.__CLOUDSWIFT_LINKSWIFT_LOADED__ = true;
 
-  const __gmStore = {store_json};
+  const __gmStore = window.__CS_GM_STORE__ || {{}};
   const __gmResources = {resources_json};
   const __pendingXhr = new Map();
   let __xhrSeq = 0;

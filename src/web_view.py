@@ -13,7 +13,13 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from .config import CLOUD_DRIVES, AppConfig, get_data_dir, should_inject_linkswift
 from .downloader import DownloadManager
-from .gm_bridge import CookieJarCache, GMBridge, GMStore, build_linkswift_bundle_js
+from .gm_bridge import (
+    CookieJarCache,
+    GMBridge,
+    GMStore,
+    build_gm_store_preload_js,
+    build_linkswift_bundle_js,
+)
 
 
 def _read_qwebchannel_js() -> str:
@@ -110,10 +116,11 @@ class CloudWebEngineManager:
         return removed
 
     def get_linkswift_js(self, force_rebuild: bool = False) -> str:
+        rpc_port = int(self.config.get("rpc_port", 6800))
         if not self._cached_linkswift_js or force_rebuild:
-            rpc_port = int(self.config.get("rpc_port", 6800))
             self._cached_linkswift_js = build_linkswift_bundle_js(self.gm_store, rpc_port=rpc_port)
-        return self._cached_linkswift_js
+        # 每次注入前动态拼接最新的 GM_store 快照，确保点亮/改配置刷新页面后立即生效
+        return build_gm_store_preload_js(self.gm_store, rpc_port=rpc_port) + self._cached_linkswift_js
 
     def _on_download_requested(self, download_item):
         url = download_item.url().toString()
