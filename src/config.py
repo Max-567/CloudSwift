@@ -165,8 +165,8 @@ DRIVE_SMART_CONCURRENCY = {
     "tianyi": 32,
     "pan115": 32,
     "pikpak": 32,
-    "baidu": 16,
-    "xunlei": 16,
+    "baidu": 4,
+    "xunlei": 8,
 }
 
 DEFAULT_CONFIG = {

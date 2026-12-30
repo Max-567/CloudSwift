@@ -9,12 +9,14 @@ CloudSwift v3.0 HyperEngine 超高并发异步下载内核：
 """
 
 import asyncio
+import ctypes
 import json
 import os
 import queue
 import re
 import shlex
 import shutil
+import sys
 import threading
 import time
 import uuid
@@ -216,6 +218,32 @@ class DownloadTask:
         if d["status"] == "downloading":
             d["status"] = "paused"
         return d
+
+
+def _preallocate_sparse_file(path: Path, size: int):
+    """在 Windows NTFS 上以稀疏文件方式瞬时预分配大文件（5GB+ 耗时 <1ms，零全零写盘阻塞）"""
+    with open(path, "wb") as f:
+        if sys.platform == "win32" and size > 0:
+            try:
+                import msvcrt
+                handle = msvcrt.get_osfhandle(f.fileno())
+                FSCTL_SET_SPARSE = 0x000900C4
+                bytes_ret = ctypes.c_ulong(0)
+                ctypes.windll.kernel32.DeviceIoControl(
+                    ctypes.c_void_p(handle),
+                    FSCTL_SET_SPARSE,
+                    None,
+                    0,
+                    None,
+                    0,
+                    ctypes.byref(bytes_ret),
+                    None,
+                )
+            except Exception:
+                pass
+        if size > 0:
+            f.seek(size - 1)
+            f.write(b"\0")
 
 
 class AsyncDiskWriter:
@@ -560,9 +588,7 @@ class DownloadManager(QObject):
                         s = i * chunk_size
                         e = (total_size - 1) if i == num_chunks - 1 else (s + chunk_size - 1)
                         task.chunks.append([s, e, s])
-                    with open(task.part_path, "wb") as f:
-                        f.seek(total_size - 1)
-                        f.write(b"\0")
+                    _preallocate_sparse_file(task.part_path, total_size)
                 else:
                     task.chunks = [[0, max(0, total_size - 1), 0]]
                     with open(task.part_path, "wb") as f:
@@ -687,7 +713,7 @@ class DownloadManager(QObject):
             ssl=False,
             force_close=False,
         )
-        timeout = aiohttp.ClientTimeout(total=None, connect=15, sock_read=20)
+        timeout = aiohttp.ClientTimeout(total=None, connect=20, sock_read=45)
 
         async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
             worker_count = min(task.threads, max(1, len(task.chunks)))
@@ -711,7 +737,7 @@ class DownloadManager(QObject):
                             break
 
                         if task.throttle_level > 0:
-                            await asyncio.sleep(min(3.5, 0.45 * task.throttle_level))
+                            await asyncio.sleep(min(3.0, 0.4 * task.throttle_level))
 
                         headers = dict(task.headers)
                         headers["Range"] = f"bytes={c_cur}-{c_end}"
@@ -736,7 +762,8 @@ class DownloadManager(QObject):
 
                                 buf = bytearray()
                                 write_pos = c_cur
-                                async for data in resp.content.iter_chunked(65536):
+                                last_flush = time.monotonic()
+                                async for data in resp.content.iter_chunked(32768):
                                     if stop_ev.is_set():
                                         break
                                     if not data:
@@ -747,33 +774,33 @@ class DownloadManager(QObject):
                                     max_need = cur_end - (write_pos + len(buf)) + 1
                                     if max_need <= 0:
                                         break
-                                    if len(data) > max_need:
-                                        buf.extend(data[:max_need])
-                                    else:
-                                        buf.extend(data)
+                                    take = data[:max_need] if len(data) > max_need else data
+                                    buf.extend(take)
+                                    # 收到网络数据立即实时累加进度，让速度与进度条零延迟响应
+                                    task.downloaded += len(take)
 
-                                    if len(buf) >= flush_threshold or (write_pos + len(buf) > cur_end):
+                                    now_m = time.monotonic()
+                                    if (
+                                        len(buf) >= flush_threshold
+                                        or (now_m - last_flush) >= 1.0
+                                        or (write_pos + len(buf) > cur_end)
+                                    ):
                                         n = len(buf)
                                         writer.write(write_pos, bytes(buf))
                                         write_pos += n
                                         task.chunks[chunk_idx][2] = write_pos
-                                        task.downloaded += n
                                         buf.clear()
+                                        last_flush = now_m
                                         if task.throttle_level > 0:
                                             task.throttle_level = max(0, task.throttle_level - 1)
                                         if write_pos > cur_end:
                                             break
 
                                 if buf:
-                                    cur_end = task.chunks[chunk_idx][1]
-                                    allow = max(0, cur_end - write_pos + 1)
-                                    if allow > 0:
-                                        chunk_bytes = bytes(buf[:allow])
-                                        writer.write(write_pos, chunk_bytes)
-                                        n = len(chunk_bytes)
-                                        write_pos += n
-                                        task.chunks[chunk_idx][2] = write_pos
-                                        task.downloaded += n
+                                    n = len(buf)
+                                    writer.write(write_pos, bytes(buf))
+                                    write_pos += n
+                                    task.chunks[chunk_idx][2] = write_pos
                                     buf.clear()
 
                             # 校验分片是否完整接收
