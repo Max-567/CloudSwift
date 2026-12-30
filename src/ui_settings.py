@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""应用设置面板"""
+"""应用设置面板（现代分组卡片布局）"""
 
 import threading
-import requests
 from pathlib import Path
 
+import requests
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -17,50 +17,59 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from .config import APP_VERSION, CLOUD_DRIVES, PERFORMANCE_MODES, AppConfig, get_data_dir, get_resource_dir
+from .config import APP_VERSION, CLOUD_DRIVES, PERFORMANCE_MODES, AppConfig, get_data_dir
 
 
 class SettingsPanel(QWidget):
-    """设置页面"""
+    """分组卡片式设置页面"""
 
     settings_saved = Signal()
     script_updated = Signal(bool, str)
     clear_cache_requested = Signal()
-    clear_drive_cookies_requested = Signal(str)  # drive_id
+    clear_drive_cookies_requested = Signal(str)
 
     def __init__(self, config: AppConfig, parent=None):
         super().__init__(parent)
         self.config = config
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(18)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("background: transparent;")
+
+        body = QWidget()
+        body.setStyleSheet("background: transparent;")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(28, 22, 28, 24)
+        layout.setSpacing(16)
 
         title = QLabel("偏好设置")
         title.setStyleSheet("font-size: 20px; font-weight: 700; color: #F8FAFC;")
+        sub = QLabel("自定义 HyperEngine 下载性能、网盘账号隔离与播放器行为")
+        sub.setStyleSheet("font-size: 12px; color: #94A3B8;")
         layout.addWidget(title)
+        layout.addWidget(sub)
 
-        card = QFrame()
-        card.setObjectName("TaskCard")
-        form = QFormLayout(card)
-        form.setContentsMargins(22, 20, 22, 20)
-        form.setSpacing(14)
+        # ==================== 卡片 1：下载引擎与性能 ====================
+        c1, f1 = self._make_section("🚀 HyperEngine 下载内核与性能")
 
-        # 默认下载目录
         dir_row = QHBoxLayout()
         self.dir_edit = QLineEdit(self.config.get("download_dir"))
-        btn_dir = QPushButton("选择目录")
+        btn_dir = QPushButton("浏览目录")
         btn_dir.clicked.connect(self._browse_dir)
         dir_row.addWidget(self.dir_edit)
         dir_row.addWidget(btn_dir)
-        form.addRow("默认下载目录:", dir_row)
+        f1.addRow("默认下载目录:", dir_row)
 
-        # 性能模式
         self.mode_combo = QComboBox()
         cur_mode = self.config.get("performance_mode", "turbo")
         for m_key, m_info in PERFORMANCE_MODES.items():
@@ -68,61 +77,63 @@ class SettingsPanel(QWidget):
         idx = self.mode_combo.findData(cur_mode)
         if idx >= 0:
             self.mode_combo.setCurrentIndex(idx)
-        form.addRow("HyperEngine 性能档位:", self.mode_combo)
+        f1.addRow("性能档位:", self.mode_combo)
 
-        # 单任务通道数
         self.threads_spin = QSpinBox()
         self.threads_spin.setRange(1, 512)
         self.threads_spin.setValue(int(self.config.get("threads_per_task", 128)))
-        self.threads_spin.setFixedWidth(100)
-        form.addRow("单任务最大并发通道 (1-512):", self.threads_spin)
+        self.threads_spin.setFixedWidth(110)
+        f1.addRow("单任务最大通道 (1-512):", self.threads_spin)
 
-        self.chk_smart_conc = QCheckBox("按网盘特征智能分配最佳通道数（夸克/UC高并发，百度/迅雷防风控）")
-        self.chk_smart_conc.setChecked(bool(self.config.get("smart_drive_concurrency", True)))
-        form.addRow("智能并发调度:", self.chk_smart_conc)
-
-        # 同时下载任务数
         self.conc_spin = QSpinBox()
         self.conc_spin.setRange(1, 10)
         self.conc_spin.setValue(int(self.config.get("max_concurrent_tasks", 3)))
-        self.conc_spin.setFixedWidth(100)
-        form.addRow("最大同时下载任务数:", self.conc_spin)
+        self.conc_spin.setFixedWidth(110)
+        f1.addRow("最大同时下载任务数:", self.conc_spin)
 
-        # Aria2 RPC 端口
+        self.chk_smart_conc = QCheckBox("按网盘特征智能分配最佳通道数（夸克/UC高并发，百度/迅雷防 429 风控）")
+        self.chk_smart_conc.setChecked(bool(self.config.get("smart_drive_concurrency", True)))
+        f1.addRow("智能调度:", self.chk_smart_conc)
+
+        self.chk_auto_retry = QCheckBox("连接失败时自动延迟 3 分钟重试（最多 2 轮，无需守候）")
+        self.chk_auto_retry.setChecked(bool(self.config.get("auto_retry_on_error", True)))
+        f1.addRow("自动重试:", self.chk_auto_retry)
+        layout.addWidget(c1)
+
+        # ==================== 卡片 2：直链助手与本地服务 ====================
+        c2, f2 = self._make_section("🌐 直链助手、Aria2 RPC 与播放器")
+
         self.rpc_port_spin = QSpinBox()
         self.rpc_port_spin.setRange(1024, 65535)
         self.rpc_port_spin.setValue(int(self.config.get("rpc_port", 6800)))
-        self.rpc_port_spin.setFixedWidth(100)
-        form.addRow("内置 Aria2 RPC 端口:", self.rpc_port_spin)
+        self.rpc_port_spin.setFixedWidth(110)
+        f2.addRow("内置 Aria2 RPC 端口:", self.rpc_port_spin)
 
-        # 开关项
-        self.chk_linkswift = QCheckBox("自动为八大网盘注入 LinkSwift 直链助手")
+        self.chk_linkswift = QCheckBox("自动为支持网盘注入离线 LinkSwift 直链助手")
         self.chk_linkswift.setChecked(bool(self.config.get("enable_linkswift", True)))
-        form.addRow("直链增强:", self.chk_linkswift)
+        f2.addRow("直链增强:", self.chk_linkswift)
 
-        self.chk_intercept = QCheckBox("自动拦截网页下载并转入内置多线程高速引擎")
+        self.chk_intercept = QCheckBox("自动拦截网页下载并转入 HyperEngine 多通道引擎")
         self.chk_intercept.setChecked(bool(self.config.get("intercept_browser_downloads", True)))
-        form.addRow("下载接管:", self.chk_intercept)
+        f2.addRow("下载接管:", self.chk_intercept)
 
         self.chk_tray = QCheckBox("点击关闭按钮时最小化到系统托盘继续后台下载")
         self.chk_tray.setChecked(bool(self.config.get("minimize_to_tray", True)))
-        form.addRow("后台运行:", self.chk_tray)
+        f2.addRow("后台常驻:", self.chk_tray)
 
-        self.chk_auto_retry = QCheckBox("连接失败时自动延迟 3 分钟重试（最多 2 轮）")
-        self.chk_auto_retry.setChecked(bool(self.config.get("auto_retry_on_error", True)))
-        form.addRow("自动重试:", self.chk_auto_retry)
-
-        # VLC 播放器路径（边下边播）
         vlc_row = QHBoxLayout()
         self.vlc_edit = QLineEdit(self.config.get("vlc_path", ""))
         self.vlc_edit.setPlaceholderText("留空则自动探测本机 VLC / PotPlayer")
-        btn_vlc = QPushButton("选择")
+        btn_vlc = QPushButton("选择程序")
         btn_vlc.clicked.connect(self._browse_vlc)
         vlc_row.addWidget(self.vlc_edit)
         vlc_row.addWidget(btn_vlc)
-        form.addRow("边下边播播放器:", vlc_row)
+        f2.addRow("边下边播播放器:", vlc_row)
+        layout.addWidget(c2)
 
-        # 按单个网盘独立退出登录（不误删别家账号）
+        # ==================== 卡片 3：多网盘账号安全隔离 ====================
+        c3, f3 = self._make_section("🛡️ 网盘账号独立管理与维护")
+
         logout_row = QHBoxLayout()
         self.drive_combo = QComboBox()
         for d in CLOUD_DRIVES:
@@ -131,41 +142,59 @@ class SettingsPanel(QWidget):
         btn_logout_one.clicked.connect(self._clear_single_drive)
         logout_row.addWidget(self.drive_combo)
         logout_row.addWidget(btn_logout_one)
-        form.addRow("单网盘账号隔离清理:", logout_row)
+        logout_row.addStretch()
+        f3.addRow("单网盘精确退出:", logout_row)
 
-        layout.addWidget(card)
+        maint_row = QHBoxLayout()
+        btn_update_js = QPushButton("在线更新 LinkSwift 脚本")
+        btn_update_js.setObjectName("AccentButton")
+        btn_update_js.clicked.connect(self._update_linkswift)
+        btn_clear = QPushButton("清空全部网盘缓存")
+        btn_clear.setObjectName("DangerButton")
+        btn_clear.clicked.connect(self._clear_cache)
+        maint_row.addWidget(btn_update_js)
+        maint_row.addWidget(btn_clear)
+        maint_row.addStretch()
+        f3.addRow("维护工具:", maint_row)
+        layout.addWidget(c3)
 
-        # 底部操作按钮
+        # 底部保存栏
         btn_row = QHBoxLayout()
-        btn_save = QPushButton("保存设置")
+        btn_save = QPushButton("💾 保存全部设置")
         btn_save.setObjectName("PrimaryButton")
-        btn_save.setFixedHeight(36)
+        btn_save.setFixedHeight(38)
+        btn_save.setMinimumWidth(160)
         btn_save.clicked.connect(self._save)
         btn_row.addWidget(btn_save)
-
-        btn_update_js = QPushButton("在线检查更新 LinkSwift 脚本")
-        btn_update_js.setFixedHeight(36)
-        btn_update_js.clicked.connect(self._update_linkswift)
-        btn_row.addWidget(btn_update_js)
-
-        btn_clear = QPushButton("清除网盘缓存 / 退出所有登录")
-        btn_clear.setObjectName("DangerButton")
-        btn_clear.setFixedHeight(36)
-        btn_clear.clicked.connect(self._clear_cache)
-        btn_row.addWidget(btn_clear)
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
         info_lbl = QLabel(
-            f"CloudSwift v{APP_VERSION} · 纯免费开源本地客户端 · 无广告、无后台遥测\n"
-            f"数据目录：{get_data_dir()}\n"
-            f"内置 Aria2 兼容接口：http://127.0.0.1:{self.config.get('rpc_port', 6800)}/jsonrpc"
+            f"CloudSwift v{APP_VERSION} HyperEngine · 纯免费开源本地客户端 · 无广告、无后台遥测\n"
+            f"数据目录：{get_data_dir()}  |  内置 RPC：http://127.0.0.1:{self.config.get('rpc_port', 6800)}/jsonrpc"
         )
-        info_lbl.setStyleSheet("color: #64748B; font-size: 12px; line-height: 1.6;")
+        info_lbl.setStyleSheet("color: #64748B; font-size: 11.5px;")
         layout.addWidget(info_lbl)
         layout.addStretch()
 
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+
         self.script_updated.connect(self._on_script_updated)
+
+    def _make_section(self, title_text: str):
+        card = QFrame()
+        card.setObjectName("TaskCard")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(20, 16, 20, 16)
+        v.setSpacing(12)
+        h = QLabel(title_text)
+        h.setStyleSheet("font-size: 14px; font-weight: 700; color: #F1F5F9; background: transparent;")
+        v.addWidget(h)
+        form = QFormLayout()
+        form.setSpacing(12)
+        v.addLayout(form)
+        return card, form
 
     def _browse_dir(self):
         chosen = QFileDialog.getExistingDirectory(self, "选择默认下载目录", self.dir_edit.text())

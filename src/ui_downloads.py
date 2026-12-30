@@ -242,7 +242,7 @@ class TaskCardWidget(QFrame):
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 1000)
         self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedHeight(7)
+        self.progress_bar.setFixedHeight(8)
         root.addWidget(self.progress_bar)
 
         # 第三行：状态、大小、速度、剩余时间
@@ -431,6 +431,32 @@ class DownloadsPanel(QWidget):
         header.addWidget(btn_clear_done)
         layout.addLayout(header)
 
+        # 实时状态 KPI 仪表盘（三联玻璃卡片）
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(12)
+
+        def _make_kpi(label_txt: str, init_val: str, accent: str):
+            c = QFrame()
+            c.setObjectName("KpiCard")
+            cl = QVBoxLayout(c)
+            cl.setContentsMargins(16, 11, 16, 11)
+            cl.setSpacing(2)
+            l1 = QLabel(label_txt)
+            l1.setStyleSheet("color: #94A3B8; font-size: 11.5px; background: transparent;")
+            l2 = QLabel(init_val)
+            l2.setStyleSheet(f"color: {accent}; font-size: 18px; font-weight: 800; background: transparent;")
+            cl.addWidget(l1)
+            cl.addWidget(l2)
+            return c, l2
+
+        c_speed, self.kpi_speed_lbl = _make_kpi("⚡ 当前实时总速度", "0 B/s", "#38BDF8")
+        c_active, self.kpi_active_lbl = _make_kpi("🚀 正在下载 / 排队", "0 个任务", "#A78BFA")
+        c_done, self.kpi_done_lbl = _make_kpi("✅ 累计已完成", "0 个文件", "#34D399")
+        kpi_row.addWidget(c_speed, 1)
+        kpi_row.addWidget(c_active, 1)
+        kpi_row.addWidget(c_done, 1)
+        layout.addLayout(kpi_row)
+
         # 任务滚动区
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -444,15 +470,24 @@ class DownloadsPanel(QWidget):
         self.list_layout.setSpacing(10)
         self.list_layout.addStretch()
 
-        self.empty_lbl = QLabel(
-            "当前还没有下载任务\n\n"
-            "💡 使用方法：\n"
+        self.empty_card = QFrame()
+        self.empty_card.setObjectName("EmptyCard")
+        ec_layout = QVBoxLayout(self.empty_card)
+        ec_layout.setContentsMargins(36, 44, 36, 44)
+        ec_layout.setSpacing(10)
+        e_title = QLabel("⚡ 准备就绪，等待高速下载任务")
+        e_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        e_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #E2E8F0; background: transparent;")
+        e_sub = QLabel(
             "1. 在左侧任意网盘登录后，点击页面上的「下载助手」→「发送至 Aria2」或「直链下载」\n"
-            "2. 或点击右上角「+ 新建直链 / cURL」粘贴任意下载链接即可满速下载"
+            "2. 或点击右上角「+ 新建直链 / cURL」粘贴任意下载链接 / cURL 命令即刻满速下载\n"
+            "3. 支持顶部「📷 识码/口令」直接粘贴带提取码的分享文案或二维码截图"
         )
-        self.empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_lbl.setStyleSheet("color: #64748B; font-size: 13px; padding: 60px;")
-        self.list_layout.insertWidget(0, self.empty_lbl)
+        e_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        e_sub.setStyleSheet("color: #94A3B8; font-size: 12.5px; line-height: 1.7; background: transparent;")
+        ec_layout.addWidget(e_title)
+        ec_layout.addWidget(e_sub)
+        self.list_layout.insertWidget(0, self.empty_card)
 
         self.scroll.setWidget(self.list_container)
         layout.addWidget(self.scroll, 1)
@@ -461,11 +496,13 @@ class DownloadsPanel(QWidget):
         self.manager.task_added.connect(self._on_task_added)
         self.manager.task_updated.connect(self._on_task_updated)
         self.manager.task_removed.connect(self._on_task_removed)
+        self.manager.global_speed_updated.connect(self._on_kpi_speed)
 
         # 加载历史任务
         for t in self.manager.get_all_tasks():
             self._insert_card(t)
         self._update_empty_state()
+        self._refresh_kpi_counts()
 
     def _on_mode_changed(self):
         m_key = self.mode_combo.currentData()
@@ -511,12 +548,14 @@ class DownloadsPanel(QWidget):
         if t:
             self._insert_card(t)
             self._update_empty_state()
+            self._refresh_kpi_counts()
 
     def _on_task_updated(self, task_id: str):
         t = self.manager.get_task(task_id)
         card = self.cards.get(task_id)
         if t and card:
             card.refresh(t)
+        self._refresh_kpi_counts()
 
     def _on_task_removed(self, task_id: str):
         card = self.cards.pop(task_id, None)
@@ -524,6 +563,17 @@ class DownloadsPanel(QWidget):
             self.list_layout.removeWidget(card)
             card.deleteLater()
         self._update_empty_state()
+        self._refresh_kpi_counts()
+
+    def _on_kpi_speed(self, total_speed: float, _active: int):
+        self.kpi_speed_lbl.setText(f"{format_size(total_speed)}/s")
+
+    def _refresh_kpi_counts(self):
+        tasks = self.manager.get_all_tasks()
+        running = sum(1 for t in tasks if t.status in ("downloading", "waiting"))
+        done = sum(1 for t in tasks if t.status == "completed")
+        self.kpi_active_lbl.setText(f"{running} 个任务")
+        self.kpi_done_lbl.setText(f"{done} 个文件")
 
     def _update_empty_state(self):
-        self.empty_lbl.setVisible(len(self.cards) == 0)
+        self.empty_card.setVisible(len(self.cards) == 0)

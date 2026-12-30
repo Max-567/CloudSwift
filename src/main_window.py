@@ -4,7 +4,7 @@
 from typing import Dict
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -137,14 +137,18 @@ class ShareParseDialog(QDialog):
 
 
 def make_badge_icon(text: str, color_hex: str, size: int = 24) -> QIcon:
-    """动态生成带圆角彩色背景的网盘字母/汉字图标"""
+    """动态生成带柔和双色渐变高光的圆角网盘徽章图标"""
     pix = QPixmap(size, size)
     pix.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setBrush(QColor(color_hex))
+    base_c = QColor(color_hex)
+    grad = QLinearGradient(0, 0, size, size)
+    grad.setColorAt(0.0, base_c.lighter(118))
+    grad.setColorAt(1.0, base_c.darker(118))
+    painter.setBrush(grad)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.drawRoundedRect(0, 0, size, size, 6, 6)
+    painter.drawRoundedRect(0, 0, size, size, 7, 7)
     painter.setPen(QColor("#FFFFFF"))
     font = painter.font()
     font.setBold(True)
@@ -196,22 +200,35 @@ class MainWindow(QMainWindow):
         # ==================== 左侧导航栏 ====================
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(212)
+        sidebar.setFixedWidth(226)
         side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(12, 16, 12, 14)
+        side_layout.setContentsMargins(12, 14, 12, 14)
         side_layout.setSpacing(6)
 
-        # 品牌 Logo 区
+        # 品牌 Logo 玻璃卡片
+        brand_card = QFrame()
+        brand_card.setObjectName("BrandCard")
+        bc_layout = QVBoxLayout(brand_card)
+        bc_layout.setContentsMargins(12, 10, 12, 10)
+        bc_layout.setSpacing(4)
+
+        bc_top = QHBoxLayout()
         brand = QLabel("⚡ CloudSwift")
-        brand.setStyleSheet("font-size: 18px; font-weight: 800; color: #F8FAFC; padding: 4px 6px;")
-        side_layout.addWidget(brand)
+        brand.setStyleSheet("font-size: 16px; font-weight: 800; color: #F8FAFC; background: transparent;")
+        bc_top.addWidget(brand)
+        bc_top.addStretch()
+        ver_pill = QLabel("v3.0")
+        ver_pill.setObjectName("VersionPill")
+        bc_top.addWidget(ver_pill)
+        bc_layout.addLayout(bc_top)
 
-        brand_sub = QLabel("十家网盘 · 识码口令 · 极速下载")
-        brand_sub.setStyleSheet("font-size: 11px; color: #64748B; padding: 0 6px 8px 6px;")
-        side_layout.addWidget(brand_sub)
+        brand_sub = QLabel("HyperEngine · 十家网盘聚合")
+        brand_sub.setStyleSheet("font-size: 11px; color: #94A3B8; background: transparent;")
+        bc_layout.addWidget(brand_sub)
+        side_layout.addWidget(brand_card)
 
-        sec_lbl = QLabel(f"主流网盘 ({len(CLOUD_DRIVES)})")
-        sec_lbl.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B; padding: 6px 8px 2px 8px;")
+        sec_lbl = QLabel(f"云盘空间 ({len(CLOUD_DRIVES)})")
+        sec_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; padding: 8px 8px 2px 8px; letter-spacing: 1px;")
         side_layout.addWidget(sec_lbl)
 
         # 网盘导航列表放入可滚动容器，确保 10+ 网盘在小屏下也完美显示
@@ -279,9 +296,9 @@ class MainWindow(QMainWindow):
         # 顶部浏览器工具栏（仅在网盘视图显示）
         self.toolbar = QFrame()
         self.toolbar.setObjectName("TopToolbar")
-        self.toolbar.setFixedHeight(50)
+        self.toolbar.setFixedHeight(56)
         tb_layout = QHBoxLayout(self.toolbar)
-        tb_layout.setContentsMargins(12, 6, 12, 6)
+        tb_layout.setContentsMargins(14, 8, 14, 8)
         tb_layout.setSpacing(8)
 
         self.btn_back = QPushButton("←")
@@ -313,13 +330,15 @@ class MainWindow(QMainWindow):
         tb_layout.addWidget(self.btn_home)
 
         self.url_bar = QLineEdit()
+        self.url_bar.setObjectName("UrlPill")
         self.url_bar.setPlaceholderText("粘贴任意网盘分享链接或带提取码口令（自动识别网盘与密码）回车直达")
-        self.url_bar.setFixedHeight(34)
+        self.url_bar.setFixedHeight(35)
         self.url_bar.returnPressed.connect(self._navigate_url_bar)
         tb_layout.addWidget(self.url_bar, 1)
 
         self.btn_share_qr = QPushButton("📷 识码/口令")
-        self.btn_share_qr.setFixedHeight(32)
+        self.btn_share_qr.setObjectName("AccentButton")
+        self.btn_share_qr.setFixedHeight(34)
         self.btn_share_qr.setToolTip("粘贴二维码截图或带提取码的分享口令，自动跳转对应网盘")
         self.btn_share_qr.clicked.connect(self._open_share_parse_dialog)
         tb_layout.addWidget(self.btn_share_qr)
