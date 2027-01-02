@@ -10,8 +10,10 @@ from typing import Dict
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -430,6 +432,26 @@ class DownloadsPanel(QWidget):
         btn_clear_done.clicked.connect(self._clear_completed)
         header.addWidget(btn_clear_done)
         layout.addLayout(header)
+
+        # 高阶调度行（限速 / 下完自动关机 / 磁力提示）
+        ctrl_row = QHBoxLayout()
+        ctrl_row.setSpacing(14)
+        ctrl_row.addWidget(QLabel("全局限速 (MB/s, 0=不限):"))
+        self.limit_spin = QDoubleSpinBox()
+        self.limit_spin.setRange(0.0, 500.0)
+        self.limit_spin.setSingleStep(1.0)
+        self.limit_spin.setDecimals(1)
+        self.limit_spin.setValue(float(self.config.get("speed_limit_mbps", 0) or 0))
+        self.limit_spin.setFixedWidth(84)
+        self.limit_spin.valueChanged.connect(lambda v: self.config.set("speed_limit_mbps", float(v)))
+        ctrl_row.addWidget(self.limit_spin)
+
+        self.chk_shutdown = QCheckBox("全部下载完成后自动关机 (60秒缓冲)")
+        self.chk_shutdown.setChecked(bool(self.config.get("shutdown_on_complete", False)))
+        self.chk_shutdown.toggled.connect(lambda c: self.config.set("shutdown_on_complete", bool(c)))
+        ctrl_row.addWidget(self.chk_shutdown)
+        ctrl_row.addStretch()
+        layout.addLayout(ctrl_row)
 
         # 实时状态 KPI 仪表盘（三联玻璃卡片）
         kpi_row = QHBoxLayout()

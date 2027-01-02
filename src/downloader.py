@@ -779,6 +779,11 @@ class DownloadManager(QObject):
                                     # 收到网络数据立即实时累加进度，让速度与进度条零延迟响应
                                     task.downloaded += len(take)
 
+                                    # 可选全局限速控制（MB/s，0 = 不限速）
+                                    limit_mb = float(self.config.get("speed_limit_mbps", 0) or 0)
+                                    if limit_mb > 0 and task.speed > limit_mb * 1024 * 1024:
+                                        await asyncio.sleep(0.08)
+
                                     now_m = time.monotonic()
                                     if (
                                         len(buf) >= flush_threshold

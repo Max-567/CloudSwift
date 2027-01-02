@@ -35,6 +35,9 @@ from .share_parser import (
     parse_share_text,
 )
 from .ui_downloads import DownloadsPanel
+from .ui_hf import HuggingFacePanel
+from .ui_lan_send import LanSendPanel
+from .ui_media import MediaSnifferPanel
 from .ui_settings import SettingsPanel
 from .web_view import CloudDriveView, CloudWebEngineManager
 
@@ -217,12 +220,12 @@ class MainWindow(QMainWindow):
         brand.setStyleSheet("font-size: 16px; font-weight: 800; color: #F8FAFC; background: transparent;")
         bc_top.addWidget(brand)
         bc_top.addStretch()
-        ver_pill = QLabel("v3.0")
+        ver_pill = QLabel("v4.0")
         ver_pill.setObjectName("VersionPill")
         bc_top.addWidget(ver_pill)
         bc_layout.addLayout(bc_top)
 
-        brand_sub = QLabel("HyperEngine · 十家网盘聚合")
+        brand_sub = QLabel("全能聚合 · 网盘·视频·AI·快传")
         brand_sub.setStyleSheet("font-size: 11px; color: #94A3B8; background: transparent;")
         bc_layout.addWidget(brand_sub)
         side_layout.addWidget(brand_card)
@@ -265,21 +268,55 @@ class MainWindow(QMainWindow):
         sep.setStyleSheet("color: #1E293B;")
         side_layout.addWidget(sep)
 
+        tools_lbl = QLabel("全能工具箱")
+        tools_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; padding: 4px 8px 2px 8px; letter-spacing: 1px;")
+        side_layout.addWidget(tools_lbl)
+
         self.btn_downloads = QPushButton("  下载中心")
         self.btn_downloads.setObjectName("NavButton")
         self.btn_downloads.setIcon(make_badge_icon("↓", "#10B981"))
         self.btn_downloads.setCheckable(True)
-        self.btn_downloads.setFixedHeight(40)
+        self.btn_downloads.setFixedHeight(36)
         self.btn_downloads.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_downloads.clicked.connect(lambda: self.switch_to("downloads"))
         side_layout.addWidget(self.btn_downloads)
         self.nav_buttons["downloads"] = self.btn_downloads
 
+        self.btn_media = QPushButton("  视频嗅探 (yt-dlp)")
+        self.btn_media.setObjectName("NavButton")
+        self.btn_media.setIcon(make_badge_icon("▶", "#EC4899"))
+        self.btn_media.setCheckable(True)
+        self.btn_media.setFixedHeight(36)
+        self.btn_media.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_media.clicked.connect(lambda: self.switch_to("media"))
+        side_layout.addWidget(self.btn_media)
+        self.nav_buttons["media"] = self.btn_media
+
+        self.btn_hf = QPushButton("  AI 模型下载 (HF)")
+        self.btn_hf.setObjectName("NavButton")
+        self.btn_hf.setIcon(make_badge_icon("AI", "#F59E0B"))
+        self.btn_hf.setCheckable(True)
+        self.btn_hf.setFixedHeight(36)
+        self.btn_hf.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_hf.clicked.connect(lambda: self.switch_to("hf"))
+        side_layout.addWidget(self.btn_hf)
+        self.nav_buttons["hf"] = self.btn_hf
+
+        self.btn_lan = QPushButton("  局域网扫码快传")
+        self.btn_lan.setObjectName("NavButton")
+        self.btn_lan.setIcon(make_badge_icon("传", "#06B6D4"))
+        self.btn_lan.setCheckable(True)
+        self.btn_lan.setFixedHeight(36)
+        self.btn_lan.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_lan.clicked.connect(lambda: self.switch_to("lan"))
+        side_layout.addWidget(self.btn_lan)
+        self.nav_buttons["lan"] = self.btn_lan
+
         self.btn_settings = QPushButton("  偏好设置")
         self.btn_settings.setObjectName("NavButton")
         self.btn_settings.setIcon(make_badge_icon("⚙", "#64748B"))
         self.btn_settings.setCheckable(True)
-        self.btn_settings.setFixedHeight(38)
+        self.btn_settings.setFixedHeight(36)
         self.btn_settings.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_settings.clicked.connect(lambda: self.switch_to("settings"))
         side_layout.addWidget(self.btn_settings)
@@ -377,6 +414,19 @@ class MainWindow(QMainWindow):
         self.downloads_panel = DownloadsPanel(self.config, self.download_manager, self)
         self.downloads_panel.toast_message.connect(self.show_toast)
         self.stack_indices["downloads"] = self.stack.addWidget(self.downloads_panel)
+
+        self.media_panel = MediaSnifferPanel(self.config, self)
+        self.media_panel.toast_message.connect(self.show_toast)
+        self.stack_indices["media"] = self.stack.addWidget(self.media_panel)
+
+        self.hf_panel = HuggingFacePanel(self.config, self.download_manager, self)
+        self.hf_panel.toast_message.connect(self.show_toast)
+        self.hf_panel.jump_to_downloads.connect(lambda: self.switch_to("downloads"))
+        self.stack_indices["hf"] = self.stack.addWidget(self.hf_panel)
+
+        self.lan_panel = LanSendPanel(self.config, self)
+        self.lan_panel.toast_message.connect(self.show_toast)
+        self.stack_indices["lan"] = self.stack.addWidget(self.lan_panel)
 
         self.settings_panel = SettingsPanel(self.config, self)
         self.settings_panel.clear_cache_requested.connect(self._clear_all_cache)
@@ -559,6 +609,14 @@ class MainWindow(QMainWindow):
         self.show_toast(f"下载完成：{filename}")
         if self.tray.isVisible():
             self.tray.showMessage("CloudSwift 下载完成", filename, QSystemTrayIcon.MessageIcon.Information, 3500)
+        # 检查是否开启了“全部下载完成后自动关机”
+        if self.config.get("shutdown_on_complete", False):
+            tasks = self.download_manager.get_all_tasks()
+            still_running = any(t.status in ("downloading", "waiting") for t in tasks)
+            if not still_running:
+                import subprocess
+                subprocess.Popen(["shutdown", "/s", "/t", "60"])
+                self.show_toast("全部任务已完成，系统将在 60 秒后自动关机（可运行 shutdown /a 取消）")
 
     def show_toast(self, msg: str):
         self.toast_lbl.setText(msg)
@@ -582,6 +640,7 @@ class MainWindow(QMainWindow):
             self.activateWindow()
 
     def _force_quit(self):
+        self.lan_panel.stop_server()
         self.download_manager.shutdown()
         self.rpc_server.stop()
         self.tray.hide()
@@ -594,6 +653,7 @@ class MainWindow(QMainWindow):
             self.tray.showMessage("CloudSwift 仍在后台运行", "双击托盘图标可恢复主窗口", QSystemTrayIcon.MessageIcon.Information, 2500)
             event.ignore()
             return
+        self.lan_panel.stop_server()
         self.download_manager.shutdown()
         self.rpc_server.stop()
         self.tray.hide()

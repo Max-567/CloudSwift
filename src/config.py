@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 APP_NAME = "CloudSwift"
-APP_TITLE = "CloudSwift v3.0 HyperEngine 极速全网盘下载器"
-APP_VERSION = "3.0.0"
+APP_TITLE = "CloudSwift v4.0 Ultimate — 全能网盘·视频·AI模型高速下载器"
+APP_VERSION = "4.0.0"
 
 # 十家主流网盘配置（国内 9 大主流网盘 + PikPak）
 CLOUD_DRIVES = [
@@ -181,6 +181,9 @@ DEFAULT_CONFIG = {
     "minimize_to_tray": True,
     "auto_retry_on_error": True,
     "smart_drive_concurrency": True,
+    "speed_limit_mbps": 0,  # 0 表示不限速
+    "clipboard_monitor": False,
+    "shutdown_on_complete": False,
     "vlc_path": "",
     "default_user_agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

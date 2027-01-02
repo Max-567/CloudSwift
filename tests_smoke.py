@@ -218,9 +218,37 @@ def test_hyperengine_work_stealing_sha256():
         srv.server_close()
 
 
+def test_v4_prism_modules():
+    """实测 v4.0 整合模块：yt-dlp 引擎、hf-mirror.com 真实接口、局域网扫码快传服务与二维码生成"""
+    import yt_dlp
+    from src.ui_lan_send import LanSendPanel, make_qr_pixmap
+
+    assert yt_dlp.YoutubeDL is not None
+
+    # 实测 hf-mirror.com 拉取真实模型文件列表
+    r = requests.get("https://hf-mirror.com/api/models/Qwen/Qwen2.5-0.5B-Instruct/tree/main", timeout=15)
+    assert r.status_code == 200 and len(r.json()) > 0
+
+    # 实测局域网快传服务启动与 HTTP 访问 + 二维码图片生成
+    app = QApplication.instance() or QApplication(sys.argv)
+    cfg = AppConfig()
+    lan = LanSendPanel(cfg)
+    lan.port = 18898
+    lan.start_server()
+    try:
+        resp = requests.get("http://127.0.0.1:18898/", timeout=5)
+        assert resp.status_code == 200 and "CloudSwift" in resp.text
+        pix = make_qr_pixmap("http://127.0.0.1:18898/")
+        assert not pix.isNull()
+    finally:
+        lan.stop_server()
+    print("[PASS] v4.0 全新模块实测通过（yt-dlp + hf-mirror 真实拉取 + 局域网扫码快传 HTTP/QR）")
+
+
 if __name__ == "__main__":
     test_curl_parser()
     test_v2_features()
+    test_v4_prism_modules()
     test_hyperengine_work_stealing_sha256()
     test_linkswift_bundle()
     test_rpc_and_real_download()

@@ -120,7 +120,7 @@ def build_exe():
     print(f"[SUCCESS] 打包完成: {exe_path}")
 
     # 生成绿色免安装 ZIP 分发包（用于上传 GitHub Release）
-    zip_base = ROOT / "dist" / "CloudSwift-v3.0.0-win-x64"
+    zip_base = ROOT / "dist" / "CloudSwift-v4.0.0-win-x64"
     zip_file = Path(str(zip_base) + ".zip")
     if zip_file.exists():
         zip_file.unlink()
